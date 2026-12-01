@@ -20,6 +20,14 @@ import { PolicyError } from "./policy.ts";
 import { SessionRunner } from "./session.ts";
 
 const log = pino({ level: env.logLevel });
+
+// libsignal prints whole Signal sessions (private and root keys) with console.*, and stdout ends up in
+// Cloud Logging. Our own logging goes through pino, so console keeps only a leading string message.
+for (const level of ["log", "info", "warn", "error", "debug", "trace"] as const) {
+  console[level] = (first?: unknown) => {
+    if (typeof first === "string") log.warn({ console: level }, first.slice(0, 200));
+  };
+}
 const pool = createPool(env.databaseUrl, 10);
 const db = createDb(pool);
 const runners = new Map<string, SessionRunner>();

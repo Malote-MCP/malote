@@ -38,10 +38,19 @@ const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 // A new encryption epoch (ephemeral key) at least this often.
 const EPOCH_MAX_AGE_MS = 24 * 3600_000;
 
+// WhatsApp retires old web versions and then refuses them with 405, so the cached version expires.
+const VERSION_MAX_AGE_MS = 6 * 3600_000;
 let versionPromise: ReturnType<typeof fetchLatestBaileysVersion> | null = null;
+let versionFetchedAt = 0;
 function waVersion() {
-  versionPromise ??= fetchLatestBaileysVersion().catch(() => ({ version: undefined, isLatest: false }) as never);
+  if (!versionPromise || Date.now() - versionFetchedAt > VERSION_MAX_AGE_MS) {
+    versionFetchedAt = Date.now();
+    versionPromise = fetchLatestBaileysVersion().catch(() => ({ version: undefined, isLatest: false }) as never);
+  }
   return versionPromise;
+}
+function forgetWaVersion() {
+  versionPromise = null;
 }
 
 type SessionRow = typeof waSessions.$inferSelect;
@@ -262,6 +271,8 @@ export class SessionRunner {
       await this.update({ status: "pending", enabled: false, qr: null, lastError: "QR code expirou. Gere um novo." });
       return;
     }
+    // 405 means WhatsApp no longer accepts our web version: fetch the current one before reconnecting.
+    if (code === 405) forgetWaVersion();
     if (code === DisconnectReason.restartRequired) {
       void this.start();
       return;
